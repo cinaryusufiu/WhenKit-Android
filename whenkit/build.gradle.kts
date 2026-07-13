@@ -51,7 +51,7 @@ afterEvaluate {
                 pom {
                     name.set("WhenKit")
                     description.set("Offline behavioral trigger SDK for Android")
-                    url.set("https://github.com/aspect-apps/WhenKit-Android")
+                    url.set("https://github.com/cinaryusufiu/WhenKit-Android")
 
                     licenses {
                         license {

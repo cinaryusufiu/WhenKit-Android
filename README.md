@@ -81,7 +81,8 @@ WhenKit.initialize(this)
 // With options
 WhenKit.initialize(this, WhenKitConfig(
     isDebugEnabled = true,          // Print debug logs to Logcat (default: false)
-    sessionTimeoutMinutes = 30      // Minutes in background before new session (default: 30)
+    sessionTimeoutMinutes = 30,     // Minutes in background before new session (default: 30)
+    autoScreenTracking = false      // Auto-track screen views via ActivityLifecycleCallbacks (default: false)
 ))
 ```
 
@@ -169,6 +170,7 @@ WhenKit automatically tracks these events — no code needed:
 | `app_background` | App enters background |
 | `app_foreground` | App returns to foreground |
 | `crash` | Previous session crashed (detected via `UncaughtExceptionHandler`) |
+| `screen_view` | Screen appeared (if `autoScreenTracking` is enabled, or if you manually call `trackScreen()`) |
 
 ---
 
@@ -257,6 +259,68 @@ WhenKit.hasCrashed                // Boolean — has app crashed
 
 ---
 
+## User Identification
+
+Optionally tag events with a user ID. This is stored locally — it does NOT send any data anywhere.
+
+```kotlin
+WhenKit.identify("user_42")
+WhenKit.setUserAttribute("plan", "premium")
+```
+
+---
+
+## Screen Tracking
+
+### Manual
+
+```kotlin
+WhenKit.trackScreen("ProductDetail")
+WhenKit.trackScreen("Checkout", metadata = mapOf("step" to "payment"))
+```
+
+### Automatic
+
+```kotlin
+WhenKit.initialize(this, WhenKitConfig(autoScreenTracking = true))
+```
+
+Uses `ActivityLifecycleCallbacks` to track `onActivityResumed`. System activities (`androidx.*`, `com.google.*`, `com.android.*`) are automatically filtered out. The "Activity" suffix is stripped from class names.
+
+---
+
+## Server Time Synchronization
+
+By default, WhenKit uses the device clock for timestamps and cooldown calculations. If you need to protect against users manipulating their device time, sync with your server:
+
+```kotlin
+// In your API response handler, pass the server's timestamp to WhenKit:
+val serverTimeMs: Long = /* timestamp from your backend */
+WhenKit.syncTime(serverTimeMs)
+```
+
+After calling `syncTime()`, all timestamps and cooldown checks will use the server-adjusted time. If you don't call `syncTime()`, the SDK gracefully falls back to the device clock.
+
+---
+
+## Debug Mode
+
+```kotlin
+WhenKit.initialize(this, WhenKitConfig(isDebugEnabled = true))
+```
+
+```
+[WhenKit][INFO]  WhenKit initialized (v1.0.0)
+[WhenKit][INFO]  First install detected: v2.1.0
+[WhenKit][INFO]  Session #7 started
+[WhenKit][DEBUG] Trigger: purchase_completed, value: 149.9
+[WhenKit][DEBUG] Rule 'happy_buyer' is in cooldown, skipping
+[WhenKit][DEBUG] Trigger: order_delivered
+[WhenKit][INFO]  Rule 'happy_buyer' triggered!
+```
+
+---
+
 ## Real-World Rule Examples
 
 ```kotlin
@@ -309,7 +373,7 @@ whenkit/src/main/java/io/whenkit/sdk/
 ├── WhenKitConfig.kt        # Configuration
 ├── core/                   # EventKey, Rule, RuleBuilder, TriggerStore, CooldownManager
 ├── conditions/             # 11 condition types
-├── tracking/               # CrashDetector, SessionManager, LifecycleTracker
+├── tracking/               # CrashDetector, SessionManager, LifecycleTracker, ScreenTracker
 ├── storage/                # SharedPreferences
 ├── score/                  # Weighted score engine
 └── debug/                  # Logcat logger
