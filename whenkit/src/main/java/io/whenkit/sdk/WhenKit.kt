@@ -8,6 +8,7 @@
 
 package io.whenkit.sdk
 
+import android.app.Application
 import android.content.Context
 import io.whenkit.sdk.conditions.Condition
 import io.whenkit.sdk.core.*
@@ -18,6 +19,7 @@ import io.whenkit.sdk.storage.SharedPrefsStorage
 import io.whenkit.sdk.storage.StorageProvider
 import io.whenkit.sdk.tracking.CrashDetector
 import io.whenkit.sdk.tracking.LifecycleTracker
+import io.whenkit.sdk.tracking.ScreenTracker
 import io.whenkit.sdk.tracking.SessionManager
 
 data class TriggerInfo(
@@ -45,11 +47,17 @@ object WhenKit {
     private var scoreEngine: ScoreEngine? = null
     private var sessionManager: SessionManager? = null
     private var lifecycleTracker: LifecycleTracker? = null
+    private var screenTracker: ScreenTracker? = null
 
     private val rules = mutableMapOf<String, Rule>()
     private val rulesLock = Any()
     private var userId: String? = null
     private var onRuleTriggeredCallback: ((String, TriggerInfo) -> Unit)? = null
+
+    @Volatile
+    internal var serverTimeOffset: Long = 0
+
+    private val userAttributes = mutableMapOf<String, String>()
 
     fun initialize(context: Context, config: WhenKitConfig = WhenKitConfig()) {
         this.config = config
@@ -70,6 +78,14 @@ object WhenKit {
         sessionManager?.start()
         lifecycleTracker = LifecycleTracker(context.applicationContext, storageProvider)
         lifecycleTracker?.track()
+
+        if (config.autoScreenTracking) {
+            val app = context.applicationContext as? Application
+            if (app != null) {
+                screenTracker = ScreenTracker(app)
+                screenTracker?.start()
+            }
+        }
 
         WhenKitLogger.info("WhenKit initialized (v${WhenKitVersion.CURRENT})")
     }
@@ -98,7 +114,7 @@ object WhenKit {
             name = eventName,
             value = value,
             metadata = metadata,
-            timestamp = System.currentTimeMillis(),
+            timestamp = now(),
             userId = userId,
             platform = "android",
             sdkVersion = WhenKitVersion.CURRENT
@@ -138,11 +154,42 @@ object WhenKit {
         setScoreWeight(event.name, weight)
     }
 
+    // Time sync
+
+    fun syncTime(serverTimeMs: Long) {
+        serverTimeOffset = serverTimeMs - System.currentTimeMillis()
+        WhenKitLogger.debug("Time synced, offset: ${serverTimeOffset}ms")
+    }
+
+    internal fun now(): Long = System.currentTimeMillis() + serverTimeOffset
+
+    // User attributes
+
+    fun setUserAttribute(key: String, value: String) {
+        userAttributes[key] = value
+        WhenKitLogger.debug("User attribute set: $key = $value")
+    }
+
+    fun getUserAttribute(key: String): String? = userAttributes[key]
+
+    // Screen tracking
+
+    fun trackScreen(screenName: String, metadata: Map<String, String>? = null) {
+        screenTracker?.trackScreen(screenName, metadata)
+            ?: trigger(EventKey.SCREEN_VIEW, metadata = buildMap {
+                put("screen_name", screenName)
+                put("source", "manual")
+                metadata?.let { putAll(it) }
+            })
+    }
+
     fun reset() {
         triggerStore?.reset()
         synchronized(rulesLock) {
             rules.clear()
         }
+        userAttributes.clear()
+        serverTimeOffset = 0
     }
 
     private fun buildContext(currentEvent: TriggerEvent): EvaluationContext {
@@ -168,7 +215,7 @@ object WhenKit {
             if (rule.evaluate(context)) {
                 WhenKitLogger.info("Rule '$name' triggered!")
                 rule.cooldownMs?.let { cm.recordTrigger(name, it) }
-                val info = TriggerInfo(name, context.counts, System.currentTimeMillis(), context.score)
+                val info = TriggerInfo(name, context.counts, now(), context.score)
                 onRuleTriggeredCallback?.invoke(name, info)
             }
         }

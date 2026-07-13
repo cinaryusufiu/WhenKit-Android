@@ -2,6 +2,7 @@ plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("maven-publish")
 }
 
 android {
@@ -21,6 +22,12 @@ android {
     kotlinOptions {
         jvmTarget = "11"
     }
+
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
 }
 
 dependencies {
@@ -29,4 +36,38 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.7.0")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("release") {
+                from(components["release"])
+
+                groupId = "io.whenkit"
+                artifactId = "whenkit"
+                version = "1.0.0"
+
+                pom {
+                    name.set("WhenKit")
+                    description.set("Offline behavioral trigger SDK for Android")
+                    url.set("https://github.com/aspect-apps/WhenKit-Android")
+
+                    licenses {
+                        license {
+                            name.set("MIT License")
+                            url.set("https://opensource.org/licenses/MIT")
+                        }
+                    }
+
+                    developers {
+                        developer {
+                            id.set("yusufcinar")
+                            name.set("Yusuf Cinar")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
